@@ -58,3 +58,7 @@ The embeddings run entirely locally (no API call). Only the final LLM inference 
 - **Groq over OpenAI** — Llama 3.3 70B on Groq is free, fast (>500 tok/s), and avoids vendor lock-in.
 - **HuggingFace embeddings over Google/OpenAI** — `all-MiniLM-L6-v2` runs on CPU, zero API cost, and the quality is solid for retrieval.
 - **Streamlit** — fastest way to get a chat UI running. The custom HTML/CSS gives it a proper chat-bubble look instead of default Streamlit widgets.
+
+---
+
+<sub>README generated with AI ✨</sub>
