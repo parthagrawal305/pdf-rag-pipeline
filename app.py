@@ -1,7 +1,6 @@
 import streamlit as st
 from PyPDF2 import PdfReader
 import pandas as pd
-import base64
 import os
 import time
 
@@ -18,8 +17,9 @@ load_dotenv()
 
 # --- Rate limiter for Groq free tier (30 RPM) ---
 _last_call_time = 0
+
+
 def rate_limited_delay():
-    """Enforce minimum 2.5s between LLM calls to stay under 30 RPM."""
     global _last_call_time
     elapsed = time.time() - _last_call_time
     if elapsed < 2.5:
@@ -37,43 +37,24 @@ def get_pdf_text(pdf_docs):
 
 
 def get_text_chunks(text):
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=10000,
-        chunk_overlap=1000
-    )
+    text_splitter = RecursiveCharacterTextSplitter(chunk_size=10000, chunk_overlap=1000)
     return text_splitter.split_text(text)
 
 
-def get_vector_store(text_chunks):
-    embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-    vector_store = FAISS.from_texts(text_chunks, embedding=embeddings)
-    vector_store.save_local("faiss_index")
-    return vector_store
-
-
 def query_documents(question, pdf_docs):
-    """Full RAG pipeline: extract → chunk → embed → search → answer."""
-    # Build/load FAISS index
     text = get_pdf_text(pdf_docs)
     chunks = get_text_chunks(text)
     embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
     db = FAISS.from_texts(chunks, embedding=embeddings)
 
-    # Similarity search
     docs = db.similarity_search(question, k=4)
     context = "\n\n".join([doc.page_content for doc in docs])
 
-    # LLM query with rate limiting
     rate_limited_delay()
 
     prompt = ChatPromptTemplate.from_template(
         """Answer the question as detailed as possible from the provided context.
-If the answer is not in the context, say so clearly.
-
-For financial documents, pay attention to:
-- Financial statements and ratios
-- Related party transactions
-- Key management personnel remuneration
+If the answer is not in the context, say "I couldn't find this in the uploaded documents."
 
 Context:
 {context}
@@ -95,108 +76,166 @@ Answer:"""
 
 
 def main():
-    st.set_page_config(page_title="PDF RAG Pipeline", page_icon="📚")
+    st.set_page_config(page_title="PDF RAG Pipeline", page_icon="📄", layout="wide")
 
-    # Chat UI styling
+    # --- Custom CSS ---
     st.markdown(
         """
         <style>
-            .chat-message {padding: 1.5rem; border-radius: 0.5rem; margin-bottom: 1rem; display: flex;}
-            .chat-message.user {background-color: #2b313e;}
-            .chat-message.bot {background-color: #475063;}
-            .chat-message .message {padding: 0 1.5rem; color: #fff; width: 100%;}
+            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+            html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+            .main > div { max-width: 900px; margin: 0 auto; }
+
+            .stChatMessage { border-radius: 12px; }
+
+            [data-testid="stSidebar"] {
+                background-color: #131620;
+                border-right: 1px solid #1E2230;
+            }
+
+            [data-testid="stSidebar"] .stMarkdown h1 {
+                font-size: 1.1rem;
+                font-weight: 600;
+                letter-spacing: -0.01em;
+                color: #E0E0E0;
+            }
+
+            .status-badge {
+                display: inline-block;
+                padding: 3px 10px;
+                border-radius: 20px;
+                font-size: 0.75rem;
+                font-weight: 500;
+                margin-bottom: 8px;
+            }
+            .badge-ok { background: #1a3a2a; color: #4ADE80; }
+            .badge-warn { background: #3a2a1a; color: #FBBF24; }
+
+            div[data-testid="stFileUploader"] > div:first-child {
+                border: 1px dashed #2E3445;
+                border-radius: 10px;
+                background: #141824;
+            }
+
+            .header-area {
+                padding: 2rem 0 1rem 0;
+                border-bottom: 1px solid #1E2230;
+                margin-bottom: 1.5rem;
+            }
+            .header-area h1 {
+                font-size: 1.6rem;
+                font-weight: 600;
+                margin: 0;
+                letter-spacing: -0.02em;
+            }
+            .header-area p {
+                color: #8B93A7;
+                font-size: 0.9rem;
+                margin-top: 4px;
+            }
+
+            footer { visibility: hidden; }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
-    st.header("PDF RAG Pipeline 📚")
-    st.caption("Upload PDFs → ask questions → get answers backed by your documents")
+    # --- Header ---
+    st.markdown(
+        """
+        <div class="header-area">
+            <h1>📄 PDF RAG Pipeline</h1>
+            <p>Upload documents, ask questions, get answers grounded in your data</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    if "conversation_history" not in st.session_state:
-        st.session_state.conversation_history = []
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
 
+    # --- Sidebar ---
     with st.sidebar:
-        st.title("Settings")
+        st.markdown("# Settings")
 
         groq_key = os.getenv("GROQ_API_KEY")
         if not groq_key:
-            groq_key = st.text_input("Groq API Key:", type="password")
+            groq_key = st.text_input("Groq API Key", type="password", placeholder="gsk_...")
             if groq_key:
                 os.environ["GROQ_API_KEY"] = groq_key
-            else:
-                st.warning("Set GROQ_API_KEY in .env or enter it here.")
-                return
 
-        st.success("✓ Groq API key loaded")
-        st.info("Model: Llama 3.3 70B · Rate limited: 30 RPM")
+        if groq_key:
+            st.markdown('<span class="status-badge badge-ok">● Groq connected</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="status-badge badge-warn">● Key missing</span>', unsafe_allow_html=True)
+            return
+
+        st.markdown(
+            """<div style="font-size: 0.78rem; color: #6B7280; margin-bottom: 16px;">
+            Model: <code>llama-3.3-70b</code> · Rate: 30 RPM
+            </div>""",
+            unsafe_allow_html=True,
+        )
 
         st.markdown("---")
-        st.title("Documents")
-
-        col1, col2 = st.columns(2)
-        if col2.button("Reset"):
-            st.session_state.conversation_history = []
-            st.rerun()
-        if col1.button("Undo Last"):
-            if st.session_state.conversation_history:
-                st.session_state.conversation_history.pop()
-                st.rerun()
+        st.markdown("# Documents")
 
         pdf_docs = st.file_uploader(
-            "Upload PDF files",
+            "Upload PDFs",
             accept_multiple_files=True,
             type=["pdf"],
+            label_visibility="collapsed",
         )
-        if st.button("Process PDFs"):
-            if pdf_docs:
-                with st.spinner("Chunking and indexing..."):
-                    try:
-                        test_text = get_pdf_text(pdf_docs[:1])
-                        if not test_text.strip():
-                            st.warning("PDF appears empty or has no extractable text.")
-                        else:
-                            st.success(f"PDFs indexed — {len(get_text_chunks(test_text))} chunks created")
-                    except Exception as e:
-                        st.error(f"Error: {str(e)}")
-            else:
-                st.warning("Upload at least one PDF first.")
 
-        # CSV export
-        if st.session_state.conversation_history:
+        if pdf_docs:
+            st.markdown(
+                f'<div style="font-size: 0.8rem; color: #9CA3AF;">{len(pdf_docs)} file{"s" if len(pdf_docs) > 1 else ""} selected</div>',
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("---")
+
+        col1, col2 = st.columns(2)
+        if col1.button("Clear chat", use_container_width=True):
+            st.session_state.messages = []
+            st.rerun()
+
+        if st.session_state.messages:
             df = pd.DataFrame(
-                st.session_state.conversation_history,
-                columns=["Question", "Answer", "Model", "Timestamp", "PDF Names"],
+                [
+                    {"Question": m["content"], "Role": m["role"], "Time": datetime.now().isoformat()}
+                    for m in st.session_state.messages
+                ]
             )
             csv = df.to_csv(index=False)
-            st.download_button("📥 Download History (CSV)", csv, "chat_history.csv", "text/csv")
+            col2.download_button("Export", csv, "chat.csv", "text/csv", use_container_width=True)
 
-    # Display chat history
-    for q, a, m, t, p in st.session_state.conversation_history:
-        st.markdown(f'<div class="chat-message user"><div class="message">🧑 {q}</div></div>', unsafe_allow_html=True)
-        st.markdown(f'<div class="chat-message bot"><div class="message">🤖 {a}</div></div>', unsafe_allow_html=True)
+    # --- Chat ---
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
 
-    # User input
-    user_question = st.chat_input("Ask a question about your PDFs")
+    if prompt := st.chat_input("Ask about your documents..."):
+        if not pdf_docs:
+            st.warning("Upload a PDF first.")
+            return
 
-    if user_question and pdf_docs:
-        with st.spinner("Searching documents and generating answer..."):
-            try:
-                answer = query_documents(user_question, pdf_docs)
-                pdf_names = ", ".join([pdf.name for pdf in pdf_docs])
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
 
-                st.session_state.conversation_history.append((
-                    user_question,
-                    answer,
-                    "Llama 3.3 70B",
-                    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    pdf_names,
-                ))
-                st.rerun()
-            except Exception as e:
-                st.error(f"Error: {str(e)}")
-    elif user_question and not pdf_docs:
-        st.warning("Upload a PDF first, then ask questions.")
+        with st.chat_message("assistant"):
+            with st.spinner("Searching documents..."):
+                try:
+                    answer = query_documents(prompt, pdf_docs)
+                    st.markdown(answer)
+                    st.session_state.messages.append({"role": "assistant", "content": answer})
+                except Exception as e:
+                    error_msg = f"Error: {str(e)}"
+                    st.error(error_msg)
+                    st.session_state.messages.append({"role": "assistant", "content": error_msg})
 
 
 if __name__ == "__main__":
