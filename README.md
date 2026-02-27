@@ -1,5 +1,7 @@
 # 📚 PDF RAG Pipeline
 
+**🔴 Live Demo:** [pdf-rag-pipeline.streamlit.app](https://pdf-rag-pipeline.streamlit.app/)
+
 Upload PDFs, chunk them, index with FAISS, and query with Llama 3.3 via Groq — all through a Streamlit chat interface.
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -26,7 +28,7 @@ The prompt template is tuned for financial document analysis (annual reports, re
 
 ```bash
 # clone + setup
-git clone https://github.com/parthagrawal305/pdf-rag-pipeline.git
+git clone https://github.com/parity-byte/pdf-rag-pipeline.git
 cd pdf-rag-pipeline
 
 # install deps (pick one)
