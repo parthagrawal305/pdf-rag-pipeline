@@ -45,11 +45,23 @@ streamlit run app.py
 
 ## How it works
 
-```
-PDF Upload → PyPDF2 extract → RecursiveCharacterTextSplitter
-    → HuggingFace Embeddings → FAISS index
-        → similarity_search(query) → top-k docs
-            → LangChain QA chain (Groq Llama 3.3) → answer
+```mermaid
+graph TD
+    subgraph Data Ingestion
+        A[PDF Document] -->|PyPDF2| B(Text Extraction)
+        B --> C{RecursiveCharacter\nTextSplitter}
+        C -->|10k chunks, 1k overlap| D[HuggingFace:\nall-MiniLM-L6-v2]
+        D -->|Embeddings| E[(FAISS Vector Index)]
+    end
+
+    subgraph Query Execution
+        F([User Query]) --> G[HuggingFace\nEmbeddings]
+        G -->|similarity_search| E
+        E -->|Top-k Docs| H{LangChain QA Chain}
+        F --> H
+        H -->|Prompt + Context| L[Groq: Llama 3.3 70B]
+        L --> I([Final Answer])
+    end
 ```
 
 The embeddings run entirely locally (no API call). Only the final LLM inference hits Groq's API, which is free-tier friendly (~30 req/min).
